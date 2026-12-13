@@ -29,30 +29,35 @@ Route::post('/restockRequest',[SalesController::class,'restockRequest'])->middle
 
 
 // manager dashboard
-Route::get('/getManagerOverview',[ManagerController::class,'getManagerOverview']);
+Route::get('/getManagerOverview',[ManagerController::class,'getManagerOverview'])->middleware('auth:sanctum');
+Route::get('/getDrugSales',[ManagerController::class,'getDrugSales'])->middleware('auth:sanctum');
 
-Route::post('/managerSalesDrug',[ManagerController::class,'managerSalesDrug']);
-Route::post('/restockApproval',[ManagerController::class,'restockApproval']);
-Route::post('/approveNewDrug',[ManagerController::class,'approveNewDrug']);
-Route::post('/paymentEntry',[ManagerController::class,'paymentEntry']);
-Route::post('/editPayment',[ManagerController::class,'editPayment']);
-Route::post('/updateDrugPrice',[ManagerController::class,'updateDrugPrice']);
-Route::post('/managerNewDrugRequest',[ManagerController::class,'managerNewDrugRequest']);
-Route::post('/addDrugBatch',[ManagerController::class,'addDrugBatch']);
+Route::post('/managerSalesDrug',[ManagerController::class,'managerSalesDrug'])->middleware('auth:sanctum');
+Route::post('/updateSuspension',[ManagerController::class,'updateSuspension'])->middleware('auth:sanctum');
+Route::post('/restockApproval',[ManagerController::class,'restockApproval'])->middleware('auth:sanctum');
+Route::post('/approveNewDrug',[ManagerController::class,'approveNewDrug'])->middleware('auth:sanctum');
+Route::post('/paymentEntry',[ManagerController::class,'paymentEntry'])->middleware('auth:sanctum');
+Route::post('/editPayment',[ManagerController::class,'editPayment'])->middleware('auth:sanctum');
+Route::post('/updateDrugPrice',[ManagerController::class,'updateDrugPrice'])->middleware('auth:sanctum');
+Route::post('/managerNewDrugRequest',[ManagerController::class,'managerNewDrugRequest'])->middleware('auth:sanctum');
+Route::post('/addDrugBatch',[ManagerController::class,'addDrugBatch'])->middleware('auth:sanctum');
+Route::post('/updateUser', [ManagerController::class, 'updateUser'])->middleware('auth:sanctum');
+
 
 
 // admin Dashboard
 
-Route::get('/getAdminOverview',[AdminController::class,'getAdminOverview']);
+Route::get('/getAdminOverview',[AdminController::class,'getAdminOverview'])->middleware('auth:sanctum');
 
-Route::post('/adminSalesDrug',[AdminController::class,'adminSalesDrug']);
-Route::post('/adminRestockApproval',[AdminController::class,'adminRestockApproval']);
-Route::post('/adminApproveNewDrug',[AdminController::class,'adminApproveNewDrug']);
-Route::post('/adminPaymentEntry',[AdminController::class,'adminPaymentEntry']);
-Route::post('/adminEditPayment',[AdminController::class,'adminEditPayment']);
-Route::post('/adminUpdateDrugPrice',[AdminController::class,'updateDrugPrice']);
-Route::post('/adminNewDrugRequest',[AdminController::class,'adminNewDrugRequest']);
-Route::post('/adminAddDrugBatch',[AdminController::class,'adminAddDrugBatch']);
+Route::post('/updateDrugStock', [AdminController::class, 'updateDrugStock'])->middleware('auth:sanctum');
+Route::post('/adminSalesDrug',[AdminController::class,'adminSalesDrug'])->middleware('auth:sanctum');
+Route::post('/adminRestockApproval',[AdminController::class,'adminRestockApproval'])->middleware('auth:sanctum');
+Route::post('/adminApproveNewDrug',[AdminController::class,'adminApproveNewDrug'])->middleware('auth:sanctum');
+Route::post('/adminPaymentEntry',[AdminController::class,'adminPaymentEntry'])->middleware('auth:sanctum');
+Route::post('/adminEditPayment',[AdminController::class,'adminEditPayment'])->middleware('auth:sanctum');
+Route::post('/adminUpdateDrugPrice',[AdminController::class,'updateDrugPrice'])->middleware('auth:sanctum');
+Route::post('/adminNewDrugRequest',[AdminController::class,'adminNewDrugRequest'])->middleware('auth:sanctum');
+Route::post('/adminAddDrugBatch',[AdminController::class,'adminAddDrugBatch'])->middleware('auth:sanctum');
 
 /*payStack Controller*/
 

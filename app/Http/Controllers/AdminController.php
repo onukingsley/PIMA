@@ -24,6 +24,21 @@ class AdminController extends Controller
 
 
 
+        $users = User::where('branch_id',$request->user()->branch->id)->get();
+
+        $manager = $users->where('user_role','manager');
+        $salesPerson = $users->where('user_role','sales');
+        $admin = $users->where('user_role','admin');
+
+        $availableDrugs = Drug::with([
+            'drugBatch' => function($q){
+                $q->whereNot('expiring_date', '<=' ,today());
+            }
+
+        ])->where('branch_id', $request->user()->branch->id)->whereIn('status',['lowStock','inStock'])->get();
+
+
+
 
 
         /*get the dailysales, allDrugs,  allpendingrequest, lowstockdrug, outofstockdrug, all pending restock request*/
@@ -48,6 +63,14 @@ class AdminController extends Controller
         })->where('expiring_date', '<=' ,today())->get();
 
 
+        $drugBatch = DrugBatch::with('drug')
+            ->whereHas('drug', fn ($q) => $q->where('branch_id', $request->user()->branch->id))
+            ->get();
+
+        $groupedBatch = $drugBatch->groupBy('batch_no');
+
+
+
 
         if (isset($req['start_date']) || isset($req['end_date'])){
             $startDate = Carbon::parse($req['start_date'])->startOfDay();
@@ -61,13 +84,23 @@ class AdminController extends Controller
 
             $payments = Payment::with(['user','sales.drugSale'])->where('branch_id', $request->user()->branch->id)->whereBetween('created_at',[$startDate,$endDate])->get();
 
+            $expenses = $payments->where('status','debit');
+            $revenue = $payments->where('status','credit');
+
             $sales = Sales::with(['drugSale.drug'])->where('branch_id', $request->user()->branch->id)->whereBetween('created_at',[$startDate,$endDate])->get();
 
             /*$expenses = Payment::with(['user'])->where('status','debit')->whereBetween('created_at',[$startDate,$endDate])->get();
             $revenue = Payment::with(['sales.drugSale','user'])->where('status','credit')->where('status','debit')->whereBetween('created_at',[$startDate,$endDate])->get();*/
 
-            $expenses = $payments->where('status','debit');
-            $revenue = $payments->where('status','credit');
+            if ($revenue->sum('amount') == 0){
+                $grossMargin = 0;
+            }else{
+                $grossMargin = (($revenue->sum('amount') - $revenue->sum('amount')) / $revenue->sum('amount')) * 100;
+
+            }
+            $netProfit = $revenue->sum('amount') - $expenses->sum('amount');
+
+
 
 
             $rankingDrugs = $drugStock;
@@ -100,7 +133,7 @@ class AdminController extends Controller
             foreach ($rankingDrugs as $drug){
                 $drugLeft = [...$drugLeft, [
                     'name' => $drug['name'],
-                    'stock' => $drug->quantity,
+                    'stock' => (int)$drug->quantity,
 
                 ]];
             }
@@ -116,10 +149,10 @@ class AdminController extends Controller
             $drugLeftCollection = collect($drugLeft);
             $drugQuantityCollection = collect($drugQuantity);
 
-            $sortedNumberOfSales = $drugSalesCollection->sortByDesc('value')->take(5);
-            $sortedRevenue = $drugRevenueCollection->sortByDesc('revenue')->take(5);
-            $sortedLeft = $drugLeftCollection->sortBy('stock')->take(5);
-            $sortedQuantity = $drugQuantityCollection->sortByDesc('quantity_sold')->take(5);
+            $sortedNumberOfSales = $drugSalesCollection->sortByDesc('value')->take(5)->values();
+            $sortedRevenue = $drugRevenueCollection->sortByDesc('revenue')->take(5)->values();
+            $sortedLeft = $drugLeftCollection->sortBy('stock')->take(5)->values();
+            $sortedQuantity = $drugQuantityCollection->sortByDesc('quantity_sold')->take(5)->values();
 
 
             $pnl = $payments->sortBy('created_at')->groupBy(function ($item){
@@ -162,20 +195,24 @@ class AdminController extends Controller
 
 
             $data = [
+                'drugBatch' => $drugBatch,
+                'groupedBatch' => $groupedBatch,
                 'lowStock' => $lowStock,
                 'outOfStock' => $outOfStock,
                 'allDrugs' => $allDrugs,
+                'availableDrugs' => $availableDrugs,
                 'pendingRequest' => $pendingRequest,
                 'pendingRestock' => $pendingRestock,
                 'sales' => $sales,
+                'users' => $users,
 
-                '$allRestock' => $allRestock,
-                '$almostExpiredDrug' => $almostExpiredDrug,
-                '$expiredDrug' => $expiredDrug,
-                '$totalRevenue' => $revenue->sum('amount'),
-                '$revenue' => $revenue,
-                '$totalExpenses' => $expenses->sum('amount'),
-                '$expenses' => $expenses,
+                'allRestock' => $allRestock,
+                'almostExpiredDrug' => $almostExpiredDrug,
+                'expiredDrug' => $expiredDrug,
+                'totalRevenue' => $revenue->sum('amount'),
+                'revenue' => $revenue,
+                'totalExpenses' => $expenses->sum('amount'),
+                'expenses' => $expenses,
 
 
                 'drugSalesChart' => $sortedNumberOfSales,
@@ -183,8 +220,18 @@ class AdminController extends Controller
                 'drugRemainingChart' => $sortedLeft,
                 'drugQuantitySoldChart' => $sortedQuantity,
 
+
+                'grossMargin' => $grossMargin,
+                'netProfit' => $netProfit,
+                'payment' => $payments,
+
+                'manager' => $manager,
+                'admin' => $admin,
+                'salesPerson' => $salesPerson,
+
                 'drugPnlAreaChart' => $drugAreaChat,
                 'pnlAreaChart' => $areaChat,
+
 
 
 
@@ -198,9 +245,14 @@ class AdminController extends Controller
 
 
         } else{
-            $drugStock = Drug::with(['sales' => function($q) use($request) {
-                $q->where('payment_status','paid')->where('branch_id', $request->user()->branch->id)->whereYear('sales.created_at', now()->year)->whereMonth('sales.created_at', now()->month);
-            }])->get();
+           /* $drugStock = Drug::with(['sales' => function($q) use($request) {
+                $q->where('payment_status','paid')->where('branch_id', $request->user()->branch->id);
+            }])->where('branch_id', $request->user()->branch_id)->get();*/
+
+            $drugStock = Drug::with(['sales' => function($q) {
+                $q->whereDate('sales.created_at', today());
+            }])->where('branch_id', $request->user()->branch->id)->get();
+
 
 
             $payments = Payment::with(['user','sales.drugSale'])->where('branch_id', $request->user()->branch->id)->whereYear('created_at',now()->year)->whereMonth('created_at', now()->month)->get();
@@ -214,6 +266,17 @@ class AdminController extends Controller
             $expenses = $payments->where('status','debit');
             $revenue = $payments->where('status','credit');
 
+            if ($revenue->sum('amount') == 0){
+                $grossMargin = 0;
+            }else{
+                $grossMargin = (($revenue->sum('amount') - $revenue->sum('amount')) / $revenue->sum('amount')) * 100;
+
+            }
+            $netProfit = $revenue->sum('amount') - $expenses->sum('amount');
+
+
+
+
 
             $rankingDrugs = $drugStock;
 
@@ -221,6 +284,7 @@ class AdminController extends Controller
             $drugRevenue = [];
             $drugLeft = [];
             $drugQuantity = [];
+
 
 
             foreach ($rankingDrugs as $drug){
@@ -261,10 +325,10 @@ class AdminController extends Controller
             $drugLeftCollection = collect($drugLeft);
             $drugQuantityCollection = collect($drugQuantity);
 
-            $sortedNumberOfSales = $drugSalesCollection->sortByDesc('value')->take(5);
-            $sortedRevenue = $drugRevenueCollection->sortByDesc('revenue')->take(5);
-            $sortedLeft = $drugLeftCollection->sortBy('stock')->take(5);
-            $sortedQuantity = $drugQuantityCollection->sortByDesc('quantity_sold')->take(5);
+            $sortedNumberOfSales = $drugSalesCollection->sortByDesc('value')->take(5)->values();
+            $sortedRevenue = $drugRevenueCollection->sortByDesc('revenue')->take(5)->values();
+            $sortedLeft = $drugLeftCollection->sortBy('stock')->take(5)->values();
+            $sortedQuantity = $drugQuantityCollection->sortByDesc('quantity_sold')->take(5)->values();
 
 
         }
@@ -309,20 +373,24 @@ class AdminController extends Controller
 
 
         $data = [
+            'drugBatch' => $drugBatch,
+            'groupedBatch' => $groupedBatch,
             'lowStock' => $lowStock,
             'outOfStock' => $outOfStock,
             'allDrugs' => $allDrugs,
+            'availableDrugs' => $availableDrugs,
             'pendingRequest' => $pendingRequest,
             'pendingRestock' => $pendingRestock,
             'sales' => $sales,
+            'users' => $users,
 
-            '$allRestock' => $allRestock,
-            '$almostExpiredDrug' => $almostExpiredDrug,
-            '$expiredDrug' => $expiredDrug,
-            '$totalRevenue' => $revenue->sum('amount'),
-            '$revenue' => $revenue,
-            '$totalExpenses' => $expenses->sum('amount'),
-            '$expenses' => $expenses,
+            'allRestock' => $allRestock,
+            'almostExpiredDrug' => $almostExpiredDrug,
+            'expiredDrug' => $expiredDrug,
+            'totalRevenue' => $revenue->sum('amount'),
+            'revenue' => $revenue,
+            'totalExpenses' => $expenses->sum('amount'),
+            'expenses' => $expenses,
 
 
             'drugSalesChart' => $sortedNumberOfSales,
@@ -330,8 +398,19 @@ class AdminController extends Controller
             'drugRemainingChart' => $sortedLeft,
             'drugQuantitySoldChart' => $sortedQuantity,
 
+
+            'grossMargin' => $grossMargin,
+            'netProfit' => $netProfit,
+            'payment' => $payments,
+
+            'manager' => $manager,
+            'admin' => $admin,
+            'salesPerson' => $salesPerson,
+
             'drugPnlAreaChart' => $drugAreaChat,
             'pnlAreaChart' => $areaChat,
+
+
 
 
 
@@ -812,6 +891,41 @@ class AdminController extends Controller
 
 
             return response()->json(['message'=>'','data'=> $user],200);
+
+        }catch (Exception $exception){
+            return response()->json(['message' => $exception->getMessage()]);
+        }
+    }
+
+    public function updateDrugStock (Request $request){
+
+        $req = $request->all();
+
+        try {
+
+            $pendingDrugStock = Drug::where('id', $req['id'])->first();
+
+            if ($req['quantity'] == 0){
+                $req['status'] = 'outOfStock';
+            }
+            else if ($req['quantity'] <= 30){
+                $req['status'] = 'lowStock';
+            }else if ($req['quantity'] > 30){
+                $req['status'] = 'inStock';
+            }
+
+            /*$pendingDrugStock->update([
+                'amount' => $req['amount'],
+                'status' => $req['status'] ?? $pendingDrugStock->status,
+                'quantity' => $req['quantity'] ?? $pendingDrugStock->quantity,
+            ]);*/
+
+
+
+            $pendingDrugStock->update($req);
+            $pendingDrugStock->refresh();
+
+            return response()->json(['message'=>'DrugStock has been Updated Successfully','data'=> $pendingDrugStock],200);
 
         }catch (Exception $exception){
             return response()->json(['message' => $exception->getMessage()]);

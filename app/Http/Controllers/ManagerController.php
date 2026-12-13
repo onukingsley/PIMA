@@ -8,6 +8,8 @@ use App\Models\DrugSales;
 use App\Models\Payment;
 use App\Models\Restock;
 use App\Models\Sales;
+use App\Models\User;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -20,12 +22,22 @@ class ManagerController extends Controller
 
         $req = $request->all();
 
+
+
+
+
         /*get the dailysales, allDrugs,  allpendingrequest, lowstockdrug, outofstockdrug, all pending restock request*/
 
         $payments = Payment::with(['user','sales.drugSale'])->where('branch_id', $request->user()->branch->id)->whereDate('created_at',today())->get();
 
+        $users = User::where('branch_id',$request->user()->branch->id)->get();
 
-        $dailySales = Sales::with(['drugSale.drug'])->where('branch_id', $request->user()->branch->id)->whereDate('created_at',today())->get();
+        $manager = $users->where('user_role','manager');
+        $salesPerson = $users->where('user_role','sales');
+        $admin = $users->where('user_role','admin');
+
+
+        $dailySales = Sales::with(['drugSale.drug','user'])->where('branch_id', $request->user()->branch->id)->whereDate('created_at',today())->get();
 
        /* $dailyExpenses = Payment::with(['user'])->where('status','debit')->whereDate('created_at',today())->get();
         $dailyRevenue = Payment::with(['sales.drugSale','user'])->where('status','credit')->whereDate('created_at',today())->get();*/
@@ -35,13 +47,27 @@ class ManagerController extends Controller
 
         $allDrugs = Drug::with(['drugBatch'])->where('branch_id', $request->user()->branch->id)->get();
 
-        $lowStock = $allDrugs->where('quantity', '<', '30');
+        $availableDrugs = Drug::with([
+            'drugBatch' => function($q){
+                $q->whereNot('expiring_date', '<=' ,today());
+            }
+
+        ])->where('branch_id', $request->user()->branch->id)->whereIn('status',['lowStock','inStock'])->get();
+
+
+        $lowStock = $allDrugs->where('quantity', '<', '30')->where('quantity','>','0');
         $outOfStock = $allDrugs->where('quantity', 0);
 
         $pendingRequest = $allDrugs->where('status','pending');
 
         $allRestock = Restock::with(['user','drug'])->get();
         $pendingRestock = $allRestock->where('status','pending');
+
+        $drugBatch = DrugBatch::with('drug')
+            ->whereHas('drug', fn ($q) => $q->where('branch_id', $request->user()->branch->id))
+            ->get();
+
+        $groupedBatch = $drugBatch->groupBy('batch_no');
 
         $almostExpiredDrug = DrugBatch::with(['drug'])->wherehas('drug', function ($q)use($request){
             $q->where('branch_id', $request->user()->branch->id);
@@ -53,6 +79,14 @@ class ManagerController extends Controller
         $drugStock = Drug::with(['sales' => function($q) {
             $q->whereDate('sales.created_at', today());
         }])->where('branch_id', $request->user()->branch->id)->get();
+
+        if ($dailyRevenue->sum('amount') == 0){
+            $grossMargin = 0;
+        }else{
+            $grossMargin = (($dailyRevenue->sum('amount') - $dailyExpenses->sum('amount')) / $dailyRevenue->sum('amount')) * 100;
+
+        }
+        $netProfit = $dailyRevenue->sum('amount') - $dailyExpenses->sum('amount');
 
 
         $rankingDrugs = $drugStock;
@@ -85,7 +119,7 @@ class ManagerController extends Controller
         foreach ($rankingDrugs as $drug){
             $drugLeft = [...$drugLeft, [
                 'name' => $drug['name'],
-                'stock' => $drug->quantity,
+                'stock' => (int)$drug->quantity,
 
             ]];
         }
@@ -101,10 +135,10 @@ class ManagerController extends Controller
         $drugLeftCollection = collect($drugLeft);
         $drugQuantityCollection = collect($drugQuantity);
 
-        $sortedNumberOfSales = $drugSalesCollection->sortByDesc('value')->take(5);
-        $sortedRevenue = $drugRevenueCollection->sortByDesc('revenue')->take(5);
-        $sortedLeft = $drugLeftCollection->sortBy('stock')->take(5);
-        $sortedQuantity = $drugQuantityCollection->sortByDesc('quantity_sold')->take(5);
+        $sortedNumberOfSales = $drugSalesCollection->sortByDesc('value')->take(5)->values();
+        $sortedRevenue = $drugRevenueCollection->sortByDesc('revenue')->take(5)->values();
+        $sortedLeft = $drugLeftCollection->sortBy('stock')->take(5)->values();
+        $sortedQuantity = $drugQuantityCollection->sortByDesc('quantity_sold')->take(5)->values();
 
 
         $pnl = $payments->sortBy('created_at')->groupBy(function ($item){
@@ -152,20 +186,25 @@ class ManagerController extends Controller
 
 
         $data = [
+            'drugBatch' => $drugBatch,
+            'groupedBatch' => $groupedBatch,
             'lowStock' => $lowStock,
             'outOfStock' => $outOfStock,
             'allDrugs' => $allDrugs,
+            'availableDrugs' => $availableDrugs,
             'pendingRequest' => $pendingRequest,
             'pendingRestock' => $pendingRestock,
             'dailySales' => $dailySales,
+            'users' => $users,
 
-            '$allRestock' => $allRestock,
-            '$almostExpiredDrug' => $almostExpiredDrug,
-            '$expiredDrug' => $expiredDrug,
-            '$totalDailyRevenue' => $dailyRevenue->sum('amount'),
-            '$dailyRevenue' => $dailyRevenue,
-            '$totalDailyExpenses' => $dailyExpenses->sum('amount'),
-            '$dailyExpenses' => $dailyExpenses,
+
+            'allRestock' => $allRestock,
+            'almostExpiredDrug' => $almostExpiredDrug,
+            'expiredDrug' => $expiredDrug,
+            'totalDailyRevenue' => $dailyRevenue->sum('amount'),
+            'dailyRevenue' => $dailyRevenue,
+            'totalDailyExpenses' => $dailyExpenses->sum('amount'),
+            'dailyExpenses' => $dailyExpenses,
 
 
             'drugSalesChart' => $sortedNumberOfSales,
@@ -175,6 +214,14 @@ class ManagerController extends Controller
 
             'drugPnlAreaChart' => $drugAreaChat,
             'pnlAreaChart' => $areaChat,
+            'grossMargin' => $grossMargin,
+            'netProfit' => $netProfit,
+            'payment' => $payments,
+
+            'manager' => $manager,
+            'admin' => $admin,
+            'salesPerson' => $salesPerson,
+
 
 
 
@@ -298,6 +345,10 @@ class ManagerController extends Controller
             try {
                 $drugRestock = Restock::with(['drug','user','payment'])->where('id',$req['restock_id'])->first();
 
+                if ($drugRestock->status == 'approved'){
+                    return response()->json(['message'=> 'Drug request has already been approved']);
+                }
+
                 if ($req['status'] == 'approved'){
                     $paymentPayload = [
                         'title' => $req['title'],
@@ -305,8 +356,8 @@ class ManagerController extends Controller
                         'description' => $req['description'],
                         'branch_id' => $request->user()->branch->id ,
                         'payment_type' => 'drugStock',
-                        'invoice_id' => $req['invoice_id'],
-                        'amount' => $req['amount'],
+                        'invoice_id' => $req['invoice_id'] ?? 'BCH'.Str::random(6),
+                        'amount' => (int) $req['amount'] * (int) $req['quantity'],
                         'status' => 'debit',
                     ];
 
@@ -315,7 +366,7 @@ class ManagerController extends Controller
 
                     $drugRestock->update([
                         'quantity' => $req['quantity'] ,
-                        'unit_price' => $req['unit_price'],
+                        'unit_price' => $req['amount'],
                         'status' => 'approved'
                     ]);
                 }else{
@@ -345,11 +396,17 @@ class ManagerController extends Controller
 
                 $newQuantity =  $pendingDrug->quantity + $req['quantity'];
 
+                if ($pendingDrug->status == 'inStock' || $pendingDrug->status == 'outOfStock' || $pendingDrug->status == 'lowStock'){
+                    return response()->json(['message'=> 'Drug has already been approved']);
+                }
+
+
+
 
                 if ($req['status'] == 'approved'){
 
                     $pendingDrug->update([
-                        'status' => $req['status'],
+                        'status' => 'inStock',
                         'quantity' => $newQuantity,
                         'amount' => $req['amount'],
 
@@ -361,7 +418,7 @@ class ManagerController extends Controller
                         'description' => $req['description'],
                         'branch_id' => $request->user()->branch->id ,
                         'payment_type' => 'drugStock',
-                        'invoice_id' => $req['invoice_id'],
+                        'invoice_id' => $req['invoice_id'] ?? 'BCH'.Str::random(12),
                         'amount' => $req['amount'] * $req['quantity'],
                         'status' => 'debit',
                     ];
@@ -574,25 +631,28 @@ class ManagerController extends Controller
     public function addDrugBatch (Request $request){
 
             $req = $request->all();
+            $amount = 0;
 
             try {
 
                 $batchNo = 'BCH'.Str::random(3);
                 foreach ($req['drugBatchList'] as $item){
 
+                    $amount += (int) $item['quantity'] * (int) $item['cost_price'];
+
                     $batchPayload = [
-                        'title' => $item['title'],
+                        'title' => $item['title']?? "Drug Batch for ${batchNo}",
                         'batch_no' => $batchNo,
-                        'cost_price' => $item['amount'],
-                        'selling_price' => $item['selling_price'] ?? $item['amount'] + $item['amount']*0.4 ,
-                        'expiring_date' => $item['expiring_date'],
+                        'cost_price' => $item['cost_price'],
+                        'selling_price' => $item['selling_price'] ?? $item['cost_price'] + $item['cost_price']*0.4 ,
+                        'expiring_date' => Carbon::parse($item['expiring_date'])->toDate(),
                         'quantity' => $item['quantity'],
-                        'drug_id' => $item['id'],
+                        'drug_id' => $item['drug_id'],
                     ];
 
                     $newDrugBatch = DrugBatch::create($batchPayload);
 
-                    $newDrugBatch->load(['drugs']);
+                    $newDrugBatch->load(['drug']);
 
 
                     $newDrugBatch->drug()->increment('quantity',$item['quantity']);
@@ -601,12 +661,13 @@ class ManagerController extends Controller
                 }
 
                 $paymentPayload = [
-                    'title' => $req['title'],
+                    'title' => $item['title']?? "Drug Batch for ${batchNo}",
                     'user_id' => $request->user()->id,
-                    'description' => $req['description'],
+                    'description' => $req['description']?? 'Drug Batch: '.$batchNo . 'Purchased',
                     'payment_type' => 'drugStock',
-                    'invoice_id' => $req['invoice_id'],
-                    'amount' => $req['amount'] * $req['quantity'],
+                    'branch_id' => $request->user()->branch->id,
+                    'invoice_id' => $req['invoice_id']?? 'Tnx'.Str::random(3),
+                    'amount' => $amount,
                     'status' => 'debit',
                 ];
 
@@ -619,6 +680,105 @@ class ManagerController extends Controller
                 return response()->json(['message' => $exception->getMessage()]);
             }
     }
+
+    public function getDrugSales(Request $request){
+
+        $req = $request->all();
+
+
+
+        try {
+            $drugStock = Drug::with(['sales','sales.user','sales.payment','sales.drug'])->where('name','LIKE',"%".$req['name']."%")->get();
+
+            if (!$drugStock){
+                return response()->json(['message'=>'No drug Found'],201);
+
+            }
+
+            return response()->json(['message'=>'New Drug Request has been Fetched ','data'=> $drugStock],201);
+
+
+        }catch (Exception $exception){
+            return response()->json(['message' => $exception->getMessage()]);
+        }
+
+
+    }
+
+
+    public function updateSuspension (Request $request){
+
+        $req = $request->all();
+
+        try {
+
+            $editUser = User::with(['branch.pharmacy'])->where('id', $req['user_id'])->first();
+
+            if (!$editUser){
+                return response()->json(['message'=>'No user record Found'],400);
+            }
+
+            if ($editUser){
+
+                $editUser->update($req);
+                $editUser->refresh();
+
+                return response()->json(['message'=>'User Updated Successfully','data'=> $editUser],200);
+
+
+
+                //return response()->json(['message' => 'Deleted Successful '],200);
+
+            }
+            else{
+                return response()->json(['message'=>'Invalid User TO delete'],401);
+            }
+
+
+
+
+        }catch (Exception $exception){
+            return response()->json(['message' => $exception->getMessage()]);
+        }
+    }
+
+    public function updateUser (Request $request){
+
+        $req = $request->all();
+
+        try {
+
+            $editUser = User::with(['branch.pharmacy'])->where('id', $req['user_id'])->first();
+
+            if (!$editUser){
+                return response()->json(['message'=>'No user record Found'],400);
+            }
+
+            if ($editUser){
+
+                $editUser->update($req);
+                $editUser->refresh();
+
+                return response()->json(['message'=>'User Updated Successfully','data'=> $editUser],200);
+
+
+
+                //return response()->json(['message' => 'Deleted Successful '],200);
+
+            }
+            else{
+                return response()->json(['message'=>'Invalid User TO delete'],401);
+            }
+
+
+
+
+        }catch (Exception $exception){
+            return response()->json(['message' => $exception->getMessage()]);
+        }
+    }
+
+
 
 
 

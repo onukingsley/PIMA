@@ -6,7 +6,7 @@ use Illuminate\Database\Eloquent\Model;
 
 class Payment extends Model
 {
-    protected $fillable = ['user_id','branch_in','payment_type','title','description','invoice_id','amount','status','completion_status','outStanding_balance'];
+    protected $fillable = ['user_id','branch_id','payment_type','title','description','invoice_id','amount','status','completion_status','outStanding_balance'];
 
     public function salaryAllowance(){
         return $this->hasMany(SalaryAllowances::class);

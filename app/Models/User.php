@@ -27,6 +27,7 @@ class User extends Authenticatable
         'regID',
         'branch_id',
         'address',
+        'suspend',
         'phone_no',
         'license_no',
         'specialization',

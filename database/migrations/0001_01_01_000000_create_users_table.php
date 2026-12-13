@@ -22,6 +22,7 @@ return new class extends Migration
             $table->string('address')->nullable();
             $table->string('user_role');
             $table->string('phone_no');
+            $table->string('suspend')->default(0);
             $table->string('license_no');
             $table->string('date_of_birth');
             $table->string('specialization');

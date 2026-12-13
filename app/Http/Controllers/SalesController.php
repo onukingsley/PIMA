@@ -259,8 +259,8 @@ class SalesController extends Controller
                         $singleDrug = Drug::where('id',$item['drug_stock_id'])->lockForUpdate()->first();
                         $batch = DrugBatch::where('id',$item['batch_id'])->lockForUpdate()->first();
 
-                        $newDrugQuantity = $singleDrug->quantity - $item['quantity'];
-                        $newBatchQuantity = $batch->quantity - $item['quantity'];
+                        $newDrugQuantity = (int)$singleDrug->quantity - (int)$item['quantity'];
+                        $newBatchQuantity = (int)$batch->quantity - (int)$item['quantity'];
 
                         if ($batch['quantity'] < $item['quantity']){
                             throw new \Exception('This drug is outOfStock');
